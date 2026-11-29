@@ -115,7 +115,16 @@ def run_one(creds_path, label):
         logs.append("! 活跃上报异常: %s" % e)
         ok = False
 
-    # 3. 夜猫子任务（白天自动诚实跳过）
+    # 3. 猫猫旅行（每日：派出/查状态/归来自动领奖）+ Buddy 盲盒（能量够就开）
+    for name, fn in (("猫猫旅行", wb_tasks.do_cat_travel),
+                     ("Buddy 盲盒", wb_tasks.do_buddy_open)):
+        try:
+            res = fn(account)
+            logs.append(("✓ " if res.get("ok") else "! ") + (res.get("msg") or name))
+        except Exception as e:
+            logs.append("! %s异常: %s" % (name, e))
+
+    # 4. 夜猫子任务（白天自动诚实跳过）
     try:
         res = wb_tasks.run_night_growth(account)
         logs.extend(res.get("logs") or [])
@@ -124,7 +133,7 @@ def run_one(creds_path, label):
     except Exception as e:
         logs.append("! 夜猫子任务异常: %s" % e)
 
-    # 4. 连登管家：补签 / 新手礼包 / 档位兑换 / 抽奖（幂等）
+    # 5. 连登管家：补签 / 新手礼包 / 档位兑换 / 抽奖（幂等）
     try:
         res = wb_tasks.run_streak_bonus(account)
         logs.append(res.get("msg") or "连登管家完成")
