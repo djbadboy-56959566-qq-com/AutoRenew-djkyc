@@ -4,6 +4,7 @@ on:
   schedule:
     # GitHub Actions 的 cron 用 UTC 时间；北京时间 = UTC + 8
     - cron: '5 16 * * *'    # 北京时间每天 00:05
+    - cron: '5 17 * * *'    # 北京时间 01:05（夜猫子任务窗口 23:00-08:00）
     - cron: '35 20 * * *'   # 北京时间 04:35 补签（防 GitHub cron 延迟或跳过，接口幂等不会重复计分）
   workflow_dispatch: {}     # 支持手动触发，方便首次验证
 
@@ -46,6 +47,20 @@ jobs:
           printf '%s' "$WB_CREDS" > "$RUNNER_TEMP/creds.json"
           WORKBUDDY_AUTH_FILE="$RUNNER_TEMP/creds.json" python workbuddy/workbuddy.py auto \
             | tee "$RUNNER_TEMP/result-56959566.json" || true
+
+      # 成长任务推进：接单+事件上报+领奖+活跃上报(连登)+夜猫子+连登兑换+抽奖
+      # TZ 必须是北京时间：夜猫子任务按本地时间判断 23:00-08:00 窗口
+      - name: 任务福利推进（两账号）
+        if: always()
+        env:
+          WB_CREDS_ADJLEVIS: ${{ secrets.WB_CREDS_ADJLEVIS }}
+          WB_CREDS_56959566: ${{ secrets.WB_CREDS_56959566 }}
+          TZ: Asia/Shanghai
+        run: |
+          printf '%s' "$WB_CREDS_ADJLEVIS" > "$RUNNER_TEMP/creds-adjlevis.json"
+          printf '%s' "$WB_CREDS_56959566" > "$RUNNER_TEMP/creds-56959566.json"
+          python growth_tasks.py "$RUNNER_TEMP/creds-adjlevis.json" "$RUNNER_TEMP/creds-56959566.json" \
+            | tee "$RUNNER_TEMP/result-growth.json" || true
 
       # ===== 以下三步都是纯内联逻辑，改通知样式只动这里 =====
 
@@ -106,6 +121,27 @@ jobs:
           for a in accounts:
               lines.append(fmt(a["label"], a["uid"],
                                load_result(os.path.join(temp, a["file"]))))
+
+          # 任务福利推进结果：从长报告里挑出有实际收益的片段展示
+          g = load_result(os.path.join(temp, "result-growth.json"))
+          if g.get("result") != "MISSING":
+              report = str(g.get("report") or "")
+              keep_kw = ("✅", "✓", "🎉", "领取", "兑换", "抽奖", "盲盒",
+                         "打卡", "已接取", "累计新增", "夜猫", "已领", "+")
+              segs = [s.strip() for s in report.split("；") if s.strip()]
+              good = [s for s in segs if any(k in s for k in keep_kw)
+                      and not s.startswith(("⏭", "⏳", "!"))
+                      and not any(x in s for x in ("跳过", "连登状态正常", "开始为账号",
+                                                   "需真实操作", "执行异常"))]
+              if good:
+                  lines.append("")
+                  lines.append("🎁 任务福利（节选）")
+                  for s in good[:8]:
+                      lines.append("· " + s[:70])
+              elif g.get("needs_attention"):
+                  lines.append("")
+                  lines.append("🎁 任务福利：执行异常（需处理）")
+
           html_text = "\n".join(lines)
           # 微信通道是纯文本：把 <a> 标签剥掉，只留"请点击"字样
           import re
