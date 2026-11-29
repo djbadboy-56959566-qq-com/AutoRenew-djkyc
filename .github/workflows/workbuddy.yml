@@ -59,8 +59,8 @@ jobs:
         run: |
           printf '%s' "$WB_CREDS_ADJLEVIS" > "$RUNNER_TEMP/creds-adjlevis.json"
           printf '%s' "$WB_CREDS_56959566" > "$RUNNER_TEMP/creds-56959566.json"
-          python growth_tasks.py "$RUNNER_TEMP/creds-adjlevis.json" "$RUNNER_TEMP/creds-56959566.json" \
-            | tee "$RUNNER_TEMP/result-growth.json" || true
+          python workbuddy/growth_tasks.py "$RUNNER_TEMP/creds-adjlevis.json" "$RUNNER_TEMP/creds-56959566.json" \
+            | tee "$RUNNER_TEMP/result-growth.json"
 
       # ===== 以下三步都是纯内联逻辑，改通知样式只动这里 =====
 
