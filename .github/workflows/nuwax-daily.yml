@@ -47,10 +47,10 @@ jobs:
       - name: Send notification
         if: always()
         env:
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          WX_PUSH_URL: ${{ secrets.WX_PUSH_URL }}
-          WX_PUSH_TOKEN: ${{ secrets.WX_PUSH_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.NUWAX_TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.NUWAX_TG_CHAT_ID }}
+          WX_PUSH_URL: ${{ secrets.NUWAX_WX_PUSH_URL }}
+          WX_PUSH_TOKEN: ${{ secrets.NUWAX_WX_PUSH_TOKEN }}
           REPO_FULL: ${{ github.repository }}
           REPO_URL: https://github.com/${{ github.repository }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}

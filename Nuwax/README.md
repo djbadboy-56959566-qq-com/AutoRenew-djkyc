@@ -21,10 +21,12 @@
 | Secret | 值 |
 |---|---|
 | `NUWAX_ACCOUNTS` | 所有账号，一个 Secret 放全部，格式如下 |
-| `TG_BOT_TOKEN` | 已有，Telegram 机器人 token（这个仓库里配一次就行） |
-| `TG_CHAT_ID` | 已有，你的 Telegram ID |
-| `WX_PUSH_URL` | 已有，微信推送地址（wxsend） |
-| `WX_PUSH_TOKEN` | 已有，微信推送 token |
+| `NUWAX_TG_BOT_TOKEN` | Telegram 机器人 token（Nuwax 专用的，和别的任务区分开） |
+| `NUWAX_TG_CHAT_ID` | Telegram 接收 ID（Nuwax 专用的） |
+| `NUWAX_WX_PUSH_URL` | 微信推送地址 wxsend（Nuwax 专用的） |
+| `NUWAX_WX_PUSH_TOKEN` | 微信推送 token（Nuwax 专用的） |
+
+推送这 4 个 Secret 都带 `NUWAX_` 前缀，和仓库里别的任务（DigitalPlat、FurryBox 那些用的 `TG_BOT_TOKEN` / `WX_PUSH_URL`）区分开，改 Nuwax 的推送不影响别的任务。
 
 `NUWAX_ACCOUNTS` 格式：
 
