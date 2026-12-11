@@ -1,0 +1,210 @@
+name: Nuwax 每日登录领 1000 积分
+
+on:
+  schedule:
+    # 每天 01:05 北京时间 = 前一天 17:05 UTC, 当天积分当天领, 当天过期
+    - cron: "5 17 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install requests
+
+      # 只做登录领积分: nuwax_daily.py 不发通知、不带任何消息样式,
+      # 只把结构化结果写到 Nuwax/nuwax_result.json。
+      # 通知文案全部在下面 "Send notification" 这一步里。
+      - name: 每账号登录领积分
+        env:
+          NUWAX_ACCOUNTS: ${{ secrets.NUWAX_ACCOUNTS }}
+          NUWAX_RESULT_PATH: Nuwax/nuwax_result.json
+        run: python3 Nuwax/nuwax_daily.py
+
+      # ============================================================
+      # 通知模板(TG + 微信)都在这里, 改推送样式只改这一段,
+      # 不用动 nuwax_daily.py。
+      #
+      # 规则(和 DigitalPlat 续期那套以前的样式一致):
+      #   - TG 用 HTML: <b> 加粗、<code> 账号、<a href> 可点链接
+      #   - 微信用纯文本: 微信模板消息不认 HTML 标签,
+      #     加 <b> / <code> 会原样显示出来, 所以微信版一个标签都没有,
+      #     项目地址单独放一行, 点开 / 复制都方便
+      #   - 两份消息共用同一份 nuwax_result.json, 只是渲染方式不同
+      #   - 用户 / 项目 / 地址都从 GitHub 上下文自动取,
+      #     不用在脚本里写死: 用户 = 仓库 owner, 项目 = 仓库名
+      # ============================================================
+      - name: Send notification
+        if: always()
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          WX_PUSH_URL: ${{ secrets.WX_PUSH_URL }}
+          WX_PUSH_TOKEN: ${{ secrets.WX_PUSH_TOKEN }}
+          REPO_FULL: ${{ github.repository }}
+          REPO_URL: https://github.com/${{ github.repository }}
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          python - << 'PY'
+          import html
+          import json
+          import os
+          from datetime import datetime, timedelta, timezone
+
+          import requests
+
+          RESULT_PATH = "Nuwax/nuwax_result.json"
+          REPO_FULL = os.environ.get("REPO_FULL", "")
+          REPO_URL = os.environ.get("REPO_URL", "")
+          RUN_URL = os.environ.get("RUN_URL", "")
+          ACTOR = os.environ.get("ACTOR", "")
+          OWNER, _, REPO_NAME = REPO_FULL.partition("/")
+          if not OWNER:
+              OWNER = ACTOR
+          if not REPO_NAME:
+              REPO_NAME = REPO_FULL
+
+          # 北京时间
+          NOW = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+
+          # ---- 读脚本的结构化结果; 文件缺失也照常发一条报错通知 ----
+          try:
+              with open(RESULT_PATH, encoding="utf-8") as f:
+                  result = json.load(f)
+          except Exception as e:
+              result = {
+                  "status": "error",
+                  "summary": {"accounts": 0, "success": 0, "failed": 0},
+                  "accounts": [],
+                  "error": f"未生成 {RESULT_PATH}, 登录步骤可能未运行或提前失败: {e}",
+              }
+
+          summary = result.get("summary") or {}
+          accounts = result.get("accounts") or []
+          status = result.get("status") or "error"
+          top_error = (result.get("error") or "").strip()
+
+          def clean(text, limit=80):
+              """压成一行、截断, 供两份消息共用。"""
+              if text is None:
+                  return ""
+              text = str(text).replace("\n", " ").replace("\r", " ").strip()
+              return text[:limit] + ("…" if len(text) > limit else "")
+
+          def acct_line(a):
+              """返回 (图标, 账号名, 后缀说明), TG / 微信共用。"""
+              ok = a.get("status") == "ok"
+              icon = "✅" if ok else "🔴"
+              name = a.get("name") or a.get("phone") or ""
+              if ok:
+                  suffix = (f"总积分 {a.get('totalCredit')} · "
+                            f"活动积分 {a.get('activityCredit')} · "
+                            f"每日 +{a.get('dailyGiftCredit') or 1000}")
+                  if a.get("gifted_today"):
+                      suffix += " · 当日流水已见1000"
+              else:
+                  suffix = clean(a.get("error"), 100) or "失败"
+              return icon, name, suffix
+
+          # ---- TG 版: HTML ----
+          tg_lines = [
+              "<b>🔔 女娲 Nuwax 每日登录领积分</b>",
+              f"👤 {html.escape(OWNER)} · 📁 {html.escape(REPO_NAME)}",
+              f"🕐 {NOW}",
+              "",
+          ]
+          if status == "error" and top_error:
+              tg_lines.append(f"🔴 脚本运行失败: {html.escape(clean(top_error))}")
+          tg_lines.append(
+              f"✅ 成功 {summary.get('success', 0)} · "
+              f"🔴 失败 {summary.get('failed', 0)} · "
+              f"共 {summary.get('accounts', 0)} 个账号"
+          )
+          for a in accounts:
+              icon, name, suffix = acct_line(a)
+              tg_lines.append("")
+              tg_lines.append(f"<b>{a.get('index', '')}. {html.escape(name)}</b> "
+                              f"<code>{html.escape(a.get('phone') or '')}</code>")
+              tg_lines.append(f"  {icon} {html.escape(suffix)}")
+          tg_lines += [
+              "",
+              f"🔗 项目: <a href=\"{html.escape(REPO_URL, quote=True)}\">{html.escape(REPO_NAME)}</a>",
+              f"📋 运行记录: <a href=\"{html.escape(RUN_URL, quote=True)}\">查看本次运行</a>",
+          ]
+          tg_text = "\n".join(tg_lines)
+
+          # ---- 微信版: 纯文本, 一个 HTML 标签都没有 ----
+          wx_lines = [
+              "🔔 女娲 Nuwax 每日登录领积分",
+              f"👤 {OWNER} · 📁 {REPO_NAME}",
+              f"🕐 {NOW}",
+              "",
+          ]
+          if status == "error" and top_error:
+              wx_lines.append(f"🔴 脚本运行失败: {clean(top_error)}")
+          wx_lines.append(
+              f"✅ 成功 {summary.get('success', 0)} · "
+              f"🔴 失败 {summary.get('failed', 0)} · "
+              f"共 {summary.get('accounts', 0)} 个账号"
+          )
+          for a in accounts:
+              icon, name, suffix = acct_line(a)
+              wx_lines.append("")
+              wx_lines.append(f"{a.get('index', '')}. {name} {a.get('phone') or ''}")
+              wx_lines.append(f"  {icon} {suffix}")
+          wx_lines += [
+              "",
+              "🔗 项目:",
+              REPO_URL,
+              "📋 运行记录:",
+              RUN_URL,
+          ]
+          wx_text = "\n".join(wx_lines)
+          wx_title = "女娲 Nuwax 每日登录领积分"
+
+          # ---- 发送 TG(HTML) ----
+          tg_token = os.environ.get("TG_BOT_TOKEN")
+          tg_chat = os.environ.get("TG_CHAT_ID")
+          if tg_token and tg_chat:
+              try:
+                  res = requests.post(
+                      f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                      json={"chat_id": tg_chat, "text": tg_text,
+                            "parse_mode": "HTML", "disable_web_page_preview": True},
+                      timeout=10,
+                  )
+                  print(f"Telegram: {res.status_code} {res.text[:300]}")
+              except Exception as e:
+                  print(f"Telegram 通知异常: {e}")
+          else:
+              print("Telegram 未配置, 跳过。")
+
+          # ---- 发送微信(纯文本; payload 格式保持和原来一致) ----
+          wx_url = os.environ.get("WX_PUSH_URL")
+          wx_token = os.environ.get("WX_PUSH_TOKEN")
+          if wx_url and wx_token:
+              try:
+                  res = requests.post(
+                      wx_url,
+                      json={"token": wx_token, "title": wx_title, "content": wx_text},
+                      headers={"Authorization": f"Bearer {wx_token}",
+                               "Content-Type": "application/json"},
+                      timeout=10,
+                  )
+                  print(f"微信: {res.status_code} {res.text[:300]}")
+              except Exception as e:
+                  print(f"微信通知异常: {e}")
+          else:
+              print("微信未配置, 跳过。")
+          PY
