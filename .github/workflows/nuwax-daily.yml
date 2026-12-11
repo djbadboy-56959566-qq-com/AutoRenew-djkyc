@@ -141,6 +141,7 @@ jobs:
               tg_lines.append(f"  {icon} {html.escape(suffix)}")
           tg_lines += [
               "",
+              "🌐 官网平台: <a href=\"https://agent.nuwax.com/\">女娲 Nuwax</a>",
               f"🔗 项目: <a href=\"{html.escape(REPO_URL, quote=True)}\">{html.escape(REPO_NAME)}</a>",
               f"📋 运行记录: <a href=\"{html.escape(RUN_URL, quote=True)}\">查看本次运行</a>",
           ]
@@ -167,6 +168,8 @@ jobs:
               wx_lines.append(f"  {icon} {suffix}")
           wx_lines += [
               "",
+              "🌐 官网平台:",
+              "https://agent.nuwax.com/",
               "🔗 项目:",
               REPO_URL,
               "📋 运行记录:",
