@@ -2,8 +2,10 @@ name: Nuwax 每日登录领 1000 积分
 
 on:
   schedule:
-    # 每天 01:05 北京时间 = 前一天 17:05 UTC, 当天积分当天领, 当天过期
-    - cron: "5 17 * * *"
+    # 每天北京时间 04:47 执行 (UTC 20:47), 错开高峰期:
+    # 不整点不半点, 也避开 UTC 0-2 点全球定时最挤的时段;
+    # 当天积分当天领, 当天过期, 04:47 领还来得及用
+    - cron: "47 20 * * *"
   workflow_dispatch: {}
 
 jobs:
@@ -47,10 +49,10 @@ jobs:
       - name: Send notification
         if: always()
         env:
-          TG_BOT_TOKEN: ${{ secrets.NUWAX_TG_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.NUWAX_TG_CHAT_ID }}
-          WX_PUSH_URL: ${{ secrets.NUWAX_WX_PUSH_URL }}
-          WX_PUSH_TOKEN: ${{ secrets.NUWAX_WX_PUSH_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          WX_PUSH_URL: ${{ secrets.WX_PUSH_URL }}
+          WX_PUSH_TOKEN: ${{ secrets.WX_PUSH_TOKEN }}
           REPO_FULL: ${{ github.repository }}
           REPO_URL: https://github.com/${{ github.repository }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
