@@ -1,0 +1,37 @@
+name: DP Debug (temporary)
+on:
+  workflow_dispatch:
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Probe API shape
+        env:
+          DP_API_KEY: ${{ secrets.DP_API_KEY }}
+        run: |
+          python - << 'PY'
+          import os, re, requests
+          BASE="https://domain-api.digitalplat.org/api/v1"
+          keys=[k.strip() for k in os.getenv("DP_API_KEY","").split(",") if k.strip()]
+          def mask(s): return re.sub(r'[\w.+-]+@[\w.-]+','<email>',str(s))
+          for i,key in enumerate(keys,1):
+              h={"Authorization":f"Bearer {key}","Accept":"application/json"}
+              r=requests.get(f"{BASE}/domains",headers=h,timeout=30)
+              print(f"account{i} GET /domains {r.status_code}")
+              try: data=r.json()
+              except Exception: print(mask(r.text[:300])); continue
+              items=data.get("data",[]) if isinstance(data,dict) else data
+              if isinstance(items,dict): items=items.get("domains",[])
+              print(f"account{i} top_keys={sorted(data.keys()) if isinstance(data,dict) else type(data)} count={len(items)}")
+              if items:
+                  print(f"account{i} item_keys={sorted(items[0].keys())}")
+                  print(f"account{i} item0={mask(items[0])[:600]}")
+                  dom=items[0].get("domain") or items[0].get("name")
+                  for path in [f"/domains/{dom}", "/registered-domains", f"/registered-domains/{dom}", "/account", "/me"]:
+                      rr=requests.get(BASE+path,headers=h,timeout=30)
+                      print(f"account{i} GET {path} {rr.status_code} {mask(rr.text[:300])}")
+          PY
