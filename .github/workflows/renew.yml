@@ -11,44 +11,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install dependencies
-        run: |
-          pip install requests playwright
-          playwright install --with-deps chromium
-
-      # Cookie 跨运行复用：恢复上次保存的登录 Cookie，免登录点续期
-      - name: Restore DigitalPlat cookies
-        uses: actions/cache/restore@v4
-        with:
-          path: .cookies
-          key: dp-cookies-${{ github.run_id }}
-          restore-keys: |
-            dp-cookies-
-
-      # 只做续期：renew.py 不发通知、不带任何消息样式，
-      # 只把结构化结果写到 renew_result.json。
-      # 通知文案全部在下面 "Send notification" 这一步里。
-      - name: Run renewal script
+      # 执行在 Serv00 s13（出口 IP 不被 Cloudflare 拦），GitHub 只负责定时触发和通知。
+      # Cookie 只存 s13 的 ~/.dp_cookies/，每周访问面板刷新保活，不进 GitHub。
+      - name: Run renewal on Serv00 s13 via SSH
         env:
           DP_API_KEY: ${{ secrets.DP_API_KEY }}
           DP_ACCOUNT_EMAILS: ${{ secrets.DP_ACCOUNT_EMAILS }}
-          DP_ACCOUNT_PASSWORDS: ${{ secrets.DP_ACCOUNT_PASSWORDS }}
-          DP_COOKIE_KEEPALIVE: '1'
+          DP_S13_SSH_KEY: ${{ secrets.DP_S13_SSH_KEY }}
         run: |
-          python DigitalPlat/renew.py
-
-      # 保存刷新后的 Cookie，下次免登录（if: always() 保证续期失败也保存）
-      - name: Save DigitalPlat cookies
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: .cookies
-          key: dp-cookies-${{ github.run_id }}
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DP_S13_SSH_KEY" > ~/.ssh/dp_s13_key
+          chmod 600 ~/.ssh/dp_s13_key
+          ssh-keyscan -H s13.serv00.com >> ~/.ssh/known_hosts 2>/dev/null
+          SSH="ssh -i ~/.ssh/dp_s13_key -o ConnectTimeout=30 djbadboy@s13.serv00.com"
+          scp -i ~/.ssh/dp_s13_key DigitalPlat/dp_cookie_renew.py djbadboy@s13.serv00.com:dp_renew/dp_cookie_renew.py
+          $SSH "cd ~/dp_renew && DP_API_KEY='$DP_API_KEY' DP_ACCOUNT_EMAILS='$DP_ACCOUNT_EMAILS' python3 dp_cookie_renew.py"
+          scp -i ~/.ssh/dp_s13_key djbadboy@s13.serv00.com:dp_renew/renew_result.json renew_result.json
+          cat renew_result.json
 
       # ============================================================
       # 通知模板（TG + 微信）都在这里，改推送样式只改这一段，
