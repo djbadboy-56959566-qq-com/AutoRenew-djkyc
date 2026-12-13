@@ -1,0 +1,34 @@
+name: DP API renew variant test
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Test renew variant
+        env:
+          DP_API_KEY: ${{ secrets.DP_API_KEY }}
+        run: |
+          python - << 'PY'
+          import os, uuid, requests
+          keys=[k.strip() for k in os.environ["DP_API_KEY"].replace("\n",",").split(",") if k.strip()]
+          print("keys",len(keys))
+          base="https://domain-api.digitalplat.org/api/v1"
+          domain="djabc.dpdns.org"
+          h={"Authorization":f"Bearer {keys[0]}","Content-Type":"application/json"}
+          r=requests.get(f"{base}/domains",headers=h,timeout=30)
+          print("GET list",r.status_code)
+          data=r.json().get("data",[])
+          before=[d for d in data if d.get("domain")==domain]
+          print("before",before)
+          h["Idempotency-Key"]=str(uuid.uuid4())
+          r=requests.post(f"{base}/domains/{domain}/renew",headers=h,json={"years":1},timeout=30)
+          print("POST renew years-only",r.status_code,r.text[:1000])
+          r=requests.get(f"{base}/domains",headers={"Authorization":f"Bearer {keys[0]}"},timeout=30)
+          data=r.json().get("data",[])
+          print("after",[d for d in data if d.get("domain")==domain])
+          PY
