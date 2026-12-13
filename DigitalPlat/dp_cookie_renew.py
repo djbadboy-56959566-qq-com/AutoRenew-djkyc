@@ -4,7 +4,7 @@
 流程（用户 2026-12-14 定案）：
   GitHub 工作流每周定时 -> SSH 到 s13 -> 跑本脚本
   API Key 查到期（domain-api，不走 CF）
-  -> 到期（<=180 天）的账号用保存的 Cookie 调面板接口续期
+  -> 到期（<=120 天，Dashboard 实测窗口）的账号用保存的 Cookie 调面板接口续期
   -> 没到期的也访问一次面板刷新 Cookie 保活（Set-Cookie 轮换写回）
   -> API 复查到期日，变了才算续成功
   -> 结果写 renew_result.json，工作流读回发 TG/微信通知
@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 API_BASE = "https://domain-api.digitalplat.org/api/v1"
 PANEL_BASE = "https://dashboard.digitalplat.org/_panel_api"
 COOKIE_DIR = os.path.expanduser(os.getenv("DP_COOKIE_DIR", "~/.dp_cookies"))
-RENEW_WITHIN_DAYS = int(os.getenv("DP_RENEW_WITHIN_DAYS", "180"))
+RENEW_WITHIN_DAYS = int(os.getenv("DP_RENEW_WITHIN_DAYS", "120"))
 RESULT_PATH = os.getenv("DP_RESULT_PATH", "renew_result.json")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
