@@ -15,6 +15,7 @@ import logging
 import os
 import sys
 from datetime import datetime
+from urllib.parse import quote
 
 import requests
 
@@ -93,7 +94,7 @@ def fetch_domains(api_key):
 
 def renew_domain(api_key, domain_identifier):
     """通过 API 续期指定域名，返回 {"status": ..., "body": ...}"""
-    url = f"{API_BASE_URL}/domains/{domain_identifier}/renew"
+    url = f"{API_BASE_URL}/domains/{quote(str(domain_identifier), safe='')}/renew"
     headers = get_headers(api_key)
     headers["Idempotency-Key"] = f"renew-{domain_identifier}-{int(datetime.now().timestamp())}"
 
@@ -155,9 +156,17 @@ def process_account(api_key, email, index):
     domain_results = []
     for d in domains:
         name = d.get("name") or d.get("domain")
-        domain_id = d.get("id") or name
         if not name:
             continue
+        # 续期接口认的标识不明确：列表里的 id 曾返回
+        # registered_domain_not_found（2026-12-13 实跑 6 个全失败），
+        # 所以按完整域名 -> id -> 其它 id 字段依次试，找不到才换下一个。
+        candidates = []
+        for field in ("name", "domain", "id", "domain_id",
+                      "registered_domain_id", "registration_id", "uuid"):
+            value = d.get(field)
+            if value is not None and str(value) not in [str(v) for _, v in candidates]:
+                candidates.append((field, value))
 
         expiry_raw = d.get("expires_at") or d.get("expiry_date") or d.get("expire_at") or d.get("expires")
         remaining_days = parse_expiry_days(expiry_raw)
@@ -175,7 +184,14 @@ def process_account(api_key, email, index):
             })
             continue
 
-        result = renew_domain(api_key, domain_id)
+        result = None
+        for field, identifier in candidates:
+            logger.info(f"尝试续期 {name}（标识字段: {field}）")
+            result = renew_domain(api_key, identifier)
+            if result["status"] in [200, 201]:
+                break
+            if "registered_domain_not_found" not in result["body"] and result["status"] != 404:
+                break
         if result["status"] in [200, 201]:
             logger.info(f"域名 {name} 续期成功！")
             domain_results.append({
