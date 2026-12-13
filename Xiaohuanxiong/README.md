@@ -10,12 +10,19 @@
   手机号/密码经前端 `encryptCredential` 加密（AES-CFB、NoPadding、随机 IV 前置、Base64），
   密钥为官网登录页 config 的 `publicKey`，脚本每次动态提取，不硬编码。
   假账号实测返回 HTTP 401 `AUTH_ACCOUNT_OR_PASSWORD_INVALID`，非验证码拦截。
-- 每日 300 领取机制未实测确认：脚本登录后查余额/流水 → 心跳
-  `POST /api/web/auth/v1/devices_current_heartbeat` → `GET /api/web/office/v3/setting_info`
-  → 再查余额/流水，对比今日 `daily_grant` 是否到账。
-  出现验证码/风控立即停该账号并在通知里报出，不绕、不重试刷。
-- 首登礼包（桌面/移动各 3000）默认不领；确需时设
-  `XIAOHUANXIONG_ONBOARDING_GRANT=1` 手动开。
+- 每日 300 领取（官网工作台前端 JS 实证）：`setting_info` 的
+  `daily_point_claim` 给资格 → `POST /api/web/points/v2/daily-claim/prepare`
+  拿 `claim_token` → `POST /api/web/points/v2/daily-claim`
+  `{claim_token, captcha_param}`，前端先弹阿里云验证码，
+  错误码 1000201 验证码无效 / 1000204 已领取。
+  脚本只带 `claim_token` 试一次，服务端强制验证码就停并报出，不绕。
+- 任务首登礼包默认开（幂等）：桌面
+  `POST /api/web/desktop/v1/login/points/grant`、移动
+  `POST /api/web/mobile/v1/login/points/grant`，各 3000，
+  `granted=false` 已领过按成功计；设 `XIAOHUANXIONG_ONBOARDING_GRANT=0` 关。
+  7 日活跃/首次付费/邀请好友需真实活跃/付费/邀请，脚本只读
+  `GET /api/web/points/v1/tasks` 汇报，不自动领。
+- 通知分开报每日 300 / 桌面 3000 / 移动 3000 状态与余额变化。
 
 ## 配置
 

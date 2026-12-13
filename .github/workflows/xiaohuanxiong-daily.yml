@@ -108,11 +108,18 @@ jobs:
               ok = a.get("status") == "ok"
               icon = "✅" if ok else ("🟡" if a.get("status") == "unconfirmed" else "🔴")
               name = a.get("name") or a.get("phone") or ""
+              def grant_txt(key, zh):
+                  g = a.get(key) or {}
+                  s = g.get("status") or "?"
+                  return f"{zh}{'+'+str(g.get('points')) if s=='granted' else '已领过' if s=='already' else s}"
+              daily_s = a.get("daily_status") or "?"
+              daily_txt = {"claimed": "每日300已领", "already": "每日300已领过",
+                           "captcha_required": "每日300需验证码手动领"}.get(daily_s, f"每日300:{daily_s}")
+              parts = f"{daily_txt} · {grant_txt('desktop_grant','桌面3000')} · {grant_txt('mobile_grant','移动3000')}"
               if ok:
-                  suffix = (f"余额 {a.get('balance_before')} → {a.get('balance_after')} · "
-                            f"今日300已到账")
+                  suffix = (f"余额 {a.get('balance_before')} → {a.get('balance_after')} · " + parts)
               elif a.get("status") == "unconfirmed":
-                  suffix = (f"登录成功, 今日300未确认 · "
+                  suffix = (f"{parts} · "
                             f"余额 {a.get('balance_before')} → {a.get('balance_after')} · "
                             + (clean(a.get("error"), 80) or ""))
               else:

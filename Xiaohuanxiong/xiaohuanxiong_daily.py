@@ -16,13 +16,21 @@
     密码流程无 verifyCaptcha、无 captcha_token。
     假账号实测返回 HTTP 401 code="AUTH_ACCOUNT_OR_PASSWORD_INVALID",
     不是 CAPTCHA_FAILED。
-  每日 300 领取机制未实测确认（证据冲突）:
-    第三方记录服务端 00:00 自动发、当日登录/心跳延长 7 天;
-    桌面端又有「领取积分」弹窗, 官方称领取可能需安全验证。
-    所以本脚本把链路做成可观测的:
-    登录 -> 查余额/流水 -> 心跳 -> setting_info -> 再查余额/流水,
-    对比判断今日 daily_grant 是否到账。
-    出现验证码/风控错误立即停该账号并报出, 不绕、不重试刷。
+  每日 300 领取（2026-12-13 官网工作台前端 JS 实证）:
+    setting_info 的 daily_point_claim 给出 enabled/status(claimable);
+    POST /api/web/points/v2/daily-claim/prepare {} -> claim_token+points;
+    POST /api/web/points/v2/daily-claim {claim_token,captcha_param}
+    前端先弹阿里云验证码, captcha_param 必填; 错误码
+    1000201验证码无效 1000202验证码不可用 1000203/1000207凭证失效
+    1000204已领取 1000205处理中 1000206失败。
+    本脚本只带 claim_token 试一次确认服务端是否强制验证码,
+    返回验证码错误立即停并报出, 不绕、不重试刷。
+  任务首登礼包（幂等, 默认开）:
+    POST /api/web/desktop/v1/login/points/grant (desktop-windows/v1.1.3)
+    POST /api/web/mobile/v1/login/points/grant  (app-android/v1.0.3)
+    granted=true 本次+3000, granted=false 已领过按成功计。
+    其余任务(7日活跃/首次付费/邀请好友)需真实活跃/付费/邀请,
+    脚本只读 GET /api/web/points/v1/tasks 汇报状态, 不假装能领。
 
 账号来源（只用环境变量, 不写进代码/仓库）:
   XIAOHUANXIONG_ACCOUNTS='[{"name":"djbadboy","phone":"138...","password":"..."}]'
@@ -32,8 +40,8 @@
 用法:
   python3 Xiaohuanxiong/xiaohuanxiong_daily.py
   python3 Xiaohuanxiong/xiaohuanxiong_daily.py --check-config
-可选开关（默认关, 首登礼包不要误领）:
-  XIAOHUANXIONG_ONBOARDING_GRANT=1  # 额外调桌面/移动首登 grant 端点
+可选开关:
+  XIAOHUANXIONG_ONBOARDING_GRANT=0  # 关闭首登礼包领取(默认开, 幂等)
 """
 import base64
 import hashlib
@@ -189,7 +197,7 @@ class Client:
         digest = hashlib.sha256(("xiaohuanxiong:" + str(phone)).encode()).digest()
         self.device_id = str(uuid.UUID(bytes=digest[:16], version=4))
 
-    def req(self, method, path, data=None, auth=False):
+    def req(self, method, path, data=None, auth=False, extra_headers=None, omit_device=False):
         body = json.dumps(data).encode() if data is not None else None
         r = urllib.request.Request(BASE + path, data=body, method=method)
         headers = {
@@ -203,8 +211,13 @@ class Client:
             "X-Client-Device-ID": self.device_id,
             "X-Raccoon-Language": "zh-CN",
         }
+        if omit_device:
+            headers.pop("X-Client-Device-ID", None)
         if auth and self.token:
             headers["Authorization"] = "Bearer " + self.token
+            headers["Cookie"] = "xhx_token=" + self.token
+        if extra_headers:
+            headers.update(extra_headers)
         for k, v in headers.items():
             r.add_header(k, v)
         try:
@@ -315,15 +328,123 @@ def snapshot(client):
     if status != 200:
         errors.append("balance " + err_text(status, bal))
     status, bills = client.req(
-        "GET", "/api/web/points/v2/bills?paging.limit=20&type=all", auth=True)
+        "GET", "/api/web/points/v2/bills?paging.limit=50&type=all", auth=True)
     if status != 200:
         errors.append("bills_v2 " + err_text(status, bills))
         status, bills = client.req(
-            "GET", "/api/web/points/v1/bills?paging.limit=20&type=all", auth=True)
+            "GET", "/api/web/points/v1/bills?paging.limit=50&type=all", auth=True)
         if status != 200:
             errors.append("bills_v1 " + err_text(status, bills))
             bills = {}
     return balance, bills, errors
+
+
+
+def biz_code(res):
+    try:
+        return int(res.get("code"))
+    except Exception:
+        return None
+
+
+def sanitize_tasks(res):
+    """任务状态摘要: 只留结构/状态/积分, 绝不带 invite_code 等个人字段。"""
+    data = res.get("data") if isinstance(res, dict) else None
+    if not isinstance(data, dict):
+        return {"keys": []}
+    out = {"keys": sorted(data.keys())[:20]}
+    invite = data.get("invite")
+    if isinstance(invite, dict):
+        out["invite_granted_points"] = invite.get("granted_points")
+    items = []
+    def walk(obj, depth=0):
+        if depth > 4 or len(items) >= 20:
+            return
+        if isinstance(obj, dict):
+            keep = {k: obj[k] for k in ("name", "title", "key", "type", "status",
+                    "state", "points", "reward_points", "granted_points",
+                    "granted", "claimed", "completed", "enabled")
+                    if k in obj and isinstance(obj[k], (str, int, float, bool))}
+            if keep and ("status" in keep or "granted" in keep or "claimed" in keep):
+                items.append(keep)
+            for k, v in obj.items():
+                if k not in ("invite_code", "code", "token"):
+                    walk(v, depth + 1)
+        elif isinstance(obj, list):
+            for v in obj[:30]:
+                walk(v, depth + 1)
+    walk(data)
+    out["items"] = items
+    return out
+
+
+def claim_onboarding(client, kind):
+    """首登礼包幂等领取, 返回 dict(status=granted/already/failed, points, error)。"""
+    if kind == "desktop":
+        path = "/api/web/desktop/v1/login/points/grant"
+        headers = {"X-Client-Platform": "desktop-windows",
+                   "X-Client-Version": "v1.1.3", "X-Raccoon-Language": "zh"}
+        omit = False
+    else:
+        path = "/api/web/mobile/v1/login/points/grant"
+        headers = {"X-Client-Platform": "app-android",
+                   "X-Client-Version": "v1.0.3"}
+        omit = True
+    try:
+        status, res = client.req("POST", path, data={}, auth=True,
+                                 extra_headers=headers, omit_device=omit)
+    except Exception as e:
+        return {"status": "failed", "points": 0, "error": f"请求失败: {e}"}
+    data = res.get("data") or {}
+    if status == 200 and biz_code(res) == 0:
+        popup = data.get("popup") or {}
+        pts = popup.get("points") if isinstance(popup, dict) else None
+        if data.get("granted"):
+            return {"status": "granted", "points": pts or 3000, "error": ""}
+        return {"status": "already", "points": 0, "error": ""}
+    return {"status": "failed", "points": 0, "error": err_text(status, res)}
+
+
+def claim_daily(client):
+    """prepare -> 带 claim_token 领一次(不带 captcha_param)。
+    返回 dict(status=claimed/already/captcha_required/failed, points, code, error)。
+    服务端若强制阿里云验证码会回 1000201/1000202, 立即停, 不绕。"""
+    try:
+        status, res = client.req("POST", "/api/web/points/v2/daily-claim/prepare",
+                                 data={}, auth=True)
+    except Exception as e:
+        return {"status": "failed", "points": 0, "code": None,
+                "error": f"prepare请求失败: {e}"}
+    code = biz_code(res)
+    if code == 1000204:
+        return {"status": "already", "points": 0, "code": code, "error": ""}
+    data = res.get("data") or {}
+    token = data.get("claim_token") if isinstance(data, dict) else None
+    if status != 200 or code != 0 or not token:
+        return {"status": "failed", "points": 0, "code": code,
+                "error": "prepare失败 " + err_text(status, res)}
+    points = data.get("points") or 300
+    try:
+        status, res = client.req("POST", "/api/web/points/v2/daily-claim",
+                                 data={"claim_token": token}, auth=True)
+    except Exception as e:
+        return {"status": "failed", "points": 0, "code": None,
+                "error": f"claim请求失败: {e}"}
+    code = biz_code(res)
+    data = res.get("data") or {}
+    if status == 200 and code == 0 and data.get("status") == "claimed":
+        return {"status": "claimed",
+                "points": data.get("granted_points") or points,
+                "code": code, "error": "",
+                "available_points": data.get("available_points")}
+    if code == 1000204:
+        return {"status": "already", "points": 0, "code": code, "error": ""}
+    if code in (1000201, 1000202):
+        return {"status": "captcha_required", "points": 0, "code": code,
+                "error": f"每日300需阿里云验证码captcha_param(code={code}),"
+                         "脚本不绕,请手动点领取积分"}
+    return {"status": "failed", "points": 0, "code": code,
+            "error": "claim失败 " + err_text(status, res)}
 
 
 def load_accounts():
@@ -346,7 +467,9 @@ def run_account(acct, index, public_key):
             "daily_grant_today_before": False,
             "daily_grant_today_after": False,
             "daily_grant_amount": None,
-            "heartbeat": "", "setting_info": "", "error": ""}
+            "heartbeat": "", "setting_info": "", "error": "",
+            "daily_status": "unknown", "daily_claim": {},
+            "desktop_grant": {}, "mobile_grant": {}, "tasks": {}}
     if not phone or not password:
         base["error"] = "缺少手机号或密码, 跳过"
         print(f"[FAIL] {label}: {base['error']}")
@@ -378,26 +501,57 @@ def run_account(acct, index, public_key):
             base["error"] = "; ".join(errs)
     except Exception as e:
         base["error"] = f"登录成功但查余额/流水失败: {e}"
-    for label_step, method, path in (
-            ("heartbeat", "POST", "/api/web/auth/v1/devices_current_heartbeat"),
-            ("setting_info", "GET", "/api/web/office/v3/setting_info")):
-        try:
-            status, res = c.req(method, path,
-                                data={} if method == "POST" else None, auth=True)
-            base[label_step] = err_text(status, res) if status != 200 else "ok"
-            if is_captcha_block(status, res):
-                base["error"] = (f"{label_step} 疑似验证码/风控, 已停, 不绕: "
-                                 + err_text(status, res))
-                print(f"[FAIL] {label}: {base['error']}")
-                return base
-        except Exception as e:
-            base[label_step] = f"请求失败: {e}"
-    if os.getenv("XIAOHUANXIONG_ONBOARDING_GRANT") == "1":
+    # 心跳(官方web头) + setting_info(桌面客户端头, 含daily_point_claim资格)
+    try:
+        status, res = c.req(
+            "POST", "/api/web/auth/v1/devices_current_heartbeat", data={},
+            auth=True, extra_headers={"X-Client-Platform": "web",
+                                      "X-Client-Version": "131.0.0.0"})
+        base["heartbeat"] = "ok" if status == 200 else err_text(status, res)
+    except Exception as e:
+        base["heartbeat"] = f"请求失败: {e}"
+    claimable = None
+    try:
+        status, res = c.req(
+            "GET", "/api/web/office/v3/setting_info", auth=True,
+            extra_headers={"X-Client-Platform": "desktop-windows",
+                           "X-Client-Version": "v1.0.38",
+                           "X-Raccoon-Language": "zh"})
+        base["setting_info"] = "ok" if status == 200 else err_text(status, res)
+        dpc = ((res.get("data") or {}).get("daily_point_claim") or {})
+        if isinstance(dpc, dict) and dpc:
+            base["daily_qualification"] = {
+                k: dpc.get(k) for k in ("enabled", "status", "points")
+                if k in dpc}
+            claimable = bool(dpc.get("enabled")) and dpc.get("status") == "claimable"
+    except Exception as e:
+        base["setting_info"] = f"请求失败: {e}"
+    # 任务状态只读汇报(不含invite_code); 活跃/付费/邀请类不自动领
+    try:
+        status, res = c.req("GET", "/api/web/points/v1/tasks", auth=True)
+        base["tasks"] = sanitize_tasks(res) if status == 200 else {
+            "error": err_text(status, res)}
+    except Exception as e:
+        base["tasks"] = {"error": f"请求失败: {e}"}
+    # 首登礼包默认开(幂等): 桌面3000 + 移动3000, 分开报
+    if os.getenv("XIAOHUANXIONG_ONBOARDING_GRANT", "1") != "0":
         for kind in ("desktop", "mobile"):
-            status, res = c.req(
-                "POST", f"/api/web/{kind}/v1/login/points/grant",
-                data={}, auth=True)
-            print(f"  首登礼包 {kind}: {err_text(status, res)}")
+            g = claim_onboarding(c, kind)
+            base[kind + "_grant"] = g
+            print(f"  首登礼包 {kind}: {g['status']} +{g['points']} {g['error']}")
+    # 每日300: 今日流水已有则已领过, 否则prepare+claim试一次
+    if base["daily_grant_today_before"]:
+        base["daily_status"] = "already"
+        base["daily_claim"] = {"status": "already", "points": 0}
+    elif claimable is False:
+        base["daily_status"] = "not_claimable"
+        base["daily_claim"] = {"status": "not_claimable", "points": 0,
+                               "error": f"setting_info资格={base.get('daily_qualification')}"}
+    else:
+        dc = claim_daily(c)
+        base["daily_claim"] = dc
+        base["daily_status"] = dc["status"]
+        print(f"  每日300: {dc['status']} +{dc['points']} {dc['error']}")
     try:
         bal, bills, errs = snapshot(c)
         base["balance_after"] = bal
@@ -410,19 +564,32 @@ def run_account(acct, index, public_key):
     except Exception as e:
         if not base["error"]:
             base["error"] = f"复查余额/流水失败: {e}"
-    increased = (isinstance(base["balance_before"], (int, float)) and
-                 isinstance(base["balance_after"], (int, float)) and
-                 base["balance_after"] > base["balance_before"])
-    if base["daily_grant_today_after"] or increased:
+    if base["daily_grant_today_after"] and base["daily_status"] == "unknown":
+        base["daily_status"] = "already"
+    grants_ok = all((base.get(k) or {}).get("status") in ("granted", "already")
+                    for k in ("desktop_grant", "mobile_grant")
+                    if base.get(k))
+    daily_ok = base["daily_status"] in ("claimed", "already") or \
+        base["daily_grant_today_after"]
+    if daily_ok and grants_ok:
         base["status"] = "ok"
         base["error"] = ""
-        print(f"[OK] {label}: 今日300已确认到账 "
+        print(f"[OK] {label}: 每日300={base['daily_status']} "
+              f"桌面={base['desktop_grant'].get('status')} "
+              f"移动={base['mobile_grant'].get('status')} "
               f"余额 {base['balance_before']} -> {base['balance_after']}")
     else:
         base["status"] = "unconfirmed"
-        if not base["error"]:
-            base["error"] = ("登录成功但流水未见今日daily_grant、余额未涨, "
-                             "可能需弹窗手动领取或机制不同, 待首跑核对")
+        errs = []
+        dc = base.get("daily_claim") or {}
+        if not daily_ok:
+            errs.append(dc.get("error") or
+                        "登录成功但今日daily_grant未到账")
+        for k, zh in (("desktop_grant", "桌面3000"), ("mobile_grant", "移动3000")):
+            g = base.get(k) or {}
+            if g.get("status") == "failed":
+                errs.append(f"{zh}失败:{g.get('error')}")
+        base["error"] = "; ".join(errs) or base["error"]
         print(f"[UNCONFIRMED] {label}: {base['error']} "
               f"余额 {base['balance_before']} -> {base['balance_after']}")
     return base
