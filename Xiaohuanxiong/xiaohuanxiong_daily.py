@@ -439,7 +439,10 @@ def claim_daily(client):
                 "available_points": data.get("available_points")}
     if code == 1000204:
         return {"status": "already", "points": 0, "code": code, "error": ""}
-    if code in (1000201, 1000202):
+    # 实测(2026-12-13): 不带 captcha_param 服务端直接
+    # HTTP400 code=100000 request_body_error, 即该字段必填。
+    if code in (1000201, 1000202) or (code == 100000 and
+            "request_body_error" in str(res.get("message") or "")):
         return {"status": "captcha_required", "points": 0, "code": code,
                 "error": f"每日300需阿里云验证码captcha_param(code={code}),"
                          "脚本不绕,请手动点领取积分"}
@@ -531,6 +534,8 @@ def run_account(acct, index, public_key):
         status, res = c.req("GET", "/api/web/points/v1/tasks", auth=True)
         base["tasks"] = sanitize_tasks(res) if status == 200 else {
             "error": err_text(status, res)}
+        print(f"  任务状态: keys={base['tasks'].get('keys')} "
+              f"items={base['tasks'].get('items')}")
     except Exception as e:
         base["tasks"] = {"error": f"请求失败: {e}"}
     # 首登礼包默认开(幂等): 桌面3000 + 移动3000, 分开报
