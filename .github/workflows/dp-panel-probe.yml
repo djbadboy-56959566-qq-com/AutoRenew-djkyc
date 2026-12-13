@@ -1,0 +1,18 @@
+name: DP panel api probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe endpoints
+        run: |
+          for u in \
+            "https://dash.domain.digitalplat.org/_panel_api/api/domains?limit=5" \
+            "https://dashboard.digitalplat.org/_panel_api/api/domains?limit=5" \
+            "https://dashboard.digitalplat.org/auth/login" \
+            "https://domain-api.digitalplat.org/api/v1/domains" ; do
+            echo "== $u"
+            curl -s -o /tmp/body.txt -w "http=%{http_code} final=%{url_effective}\n" -L --max-time 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36" "$u"
+            head -c 300 /tmp/body.txt; echo
+          done
