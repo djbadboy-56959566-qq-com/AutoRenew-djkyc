@@ -1,7 +1,7 @@
 name: DigitalPlat Auto Renew
 on:
   schedule:
-    - cron: '15 1 15 * *'  # 每月15日 北京时间9:15 (UTC 1:15) 运行一次
+    - cron: '15 1 * * 1'  # 每周一 北京时间9:15 (UTC 1:15)：查到期 + 刷新 Cookie 保活
   workflow_dispatch:  # 允许手动触发
 
 jobs:
@@ -18,7 +18,17 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install requests
+          pip install requests playwright
+          playwright install --with-deps chromium
+
+      # Cookie 跨运行复用：恢复上次保存的登录 Cookie，免登录点续期
+      - name: Restore DigitalPlat cookies
+        uses: actions/cache/restore@v4
+        with:
+          path: .cookies
+          key: dp-cookies-${{ github.run_id }}
+          restore-keys: |
+            dp-cookies-
 
       # 只做续期：renew.py 不发通知、不带任何消息样式，
       # 只把结构化结果写到 renew_result.json。
@@ -27,8 +37,18 @@ jobs:
         env:
           DP_API_KEY: ${{ secrets.DP_API_KEY }}
           DP_ACCOUNT_EMAILS: ${{ secrets.DP_ACCOUNT_EMAILS }}
+          DP_ACCOUNT_PASSWORDS: ${{ secrets.DP_ACCOUNT_PASSWORDS }}
+          DP_COOKIE_KEEPALIVE: '1'
         run: |
           python DigitalPlat/renew.py
+
+      # 保存刷新后的 Cookie，下次免登录（if: always() 保证续期失败也保存）
+      - name: Save DigitalPlat cookies
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cookies
+          key: dp-cookies-${{ github.run_id }}
 
       # ============================================================
       # 通知模板（TG + 微信）都在这里，改推送样式只改这一段，
