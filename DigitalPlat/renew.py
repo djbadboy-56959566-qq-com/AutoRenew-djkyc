@@ -173,13 +173,26 @@ def _wait_turnstile(page, timeout_s=30):
     return False
 
 
+def _page_debug(page, label):
+    try:
+        text = page.evaluate("() => document.body ? document.body.innerText : ''")
+    except Exception:
+        text = ""
+    text = " ".join(str(text).split())[:300]
+    logger.info(f"[debug] {label} url={page.url} title={page.title()} text={text}")
+
+
 def _is_logged_in(page):
     if "login" in (page.url or "").lower():
         return False
     try:
-        return page.locator("input[type='password']").count() == 0
+        if page.locator("input[type='password']").count() > 0:
+            return False
+        text = page.evaluate("() => document.body ? document.body.innerText : ''")
     except Exception:
         return False
+    markers = ["退出登录", "Logout", "My Domains", "我的域名", "API Keys", "域名列表"]
+    return any(m in str(text) for m in markers)
 
 
 def _browser_login(page, email, password):
@@ -227,12 +240,13 @@ def _browser_renew_one(page, domain):
         timeout=60000,
     )
     page.wait_for_timeout(5000)
-    renew_btn = _find_button(page, ["Renew"])
+    _page_debug(page, f"域名页 {domain}")
+    renew_btn = _find_button(page, ["Renew", "续期", "续费"])
     if not renew_btn:
         return False, "未找到 Renew 按钮"
     renew_btn.click(timeout=5000)
     page.wait_for_timeout(4000)
-    free_btn = _find_button(page, ["Free Renewal"])
+    free_btn = _find_button(page, ["Free Renewal", "免费续期", "免费续费"])
     if not free_btn:
         return False, "未找到 Free Renewal 按钮"
     free_btn.click(timeout=5000)
@@ -268,9 +282,13 @@ def browser_renew_account(email, password, index, due_domains):
         context = browser.new_context(**context_kwargs)
         page = context.new_page()
         try:
-            page.goto(f"{DASHBOARD_BASE}/", wait_until="domcontentloaded", timeout=60000)
-            page.wait_for_timeout(4000)
-            if not _is_logged_in(page):
+            logged_in = False
+            if os.path.exists(cookie_path):
+                page.goto(f"{DASHBOARD_BASE}/dashboard", wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(4000)
+                _page_debug(page, f"账号{index} Cookie检查")
+                logged_in = _is_logged_in(page)
+            if not logged_in:
                 if not password:
                     for d in due_domains:
                         results[d] = (False, "Cookie 已失效且未配置 DP_ACCOUNT_PASSWORDS")
@@ -281,6 +299,7 @@ def browser_renew_account(email, password, index, due_domains):
                         results[d] = (False, "账号密码登录失败（可能卡 Turnstile 验证）")
                     return results
                 logger.info(f"账号 {index} 登录成功")
+                _page_debug(page, f"账号{index} 登录后")
             else:
                 logger.info(f"账号 {index} Cookie 有效，免登录")
             # 保存 / 刷新 Cookie，下次免登录
