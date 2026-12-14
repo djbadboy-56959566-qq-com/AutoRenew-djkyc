@@ -61,3 +61,26 @@ GitHub Actions 每周触发，SSH 到 Serv00 s13 执行脚本：API 查询到期
 - 3 个账号 Cookie 已配置到 s13，手动运行验证：Cookie 全部有效并刷新，13 个域名全部跳过（无到期域名），0 失败。
 - 真正的自动续期调用要等第一个域名进入 120 天窗口时验证。
 - 旧的 `DigitalPlat/renew.py` 浏览器登录版已停用（GitHub runner 被 Cloudflare 拦截），保留仅作参考，工作流不再调用。
+
+## 支持的运行环境
+
+脚本是纯 Python 标准库（无第三方依赖），只要能跑 Python 3 并能 HTTPS 访问 DigitalPlat，就能跑：
+
+| 环境 | 支持 | 说明 |
+| :--- | :---: | :--- |
+| Serv00 | ✅ 已验证 | 当前部署在 s13，出口 IP 不被 Cloudflare 拦截 |
+| CT8 | ✅ 理论支持 | 同 Serv00，未实测；先手动跑一次确认面板接口不被拦 |
+| VPS | ⚠️ 看 IP | 机房 IP 可能像 GitHub runner 一样被 Cloudflare 拦截，先测登录页和面板接口 |
+| 本地 NAS | ✅ | Docker 或系统 Python 均可，家宽 IP 一般不被拦；可用 NAS 定时任务代替 GitHub 触发 |
+| OpenWrt | ✅ | 需装 `python3` 及 ssl/urllib 相关包和 CA 证书，Cookie 目录放可写分区；家宽 IP 一般不被拦 |
+
+换运行主机时：把脚本和 `~/.dp_cookies/account<N>.txt` 拷过去，设置 `DP_API_KEY`、`DP_ACCOUNT_EMAILS` 环境变量即可；继续用 GitHub 触发的话，还要改工作流里的 SSH 主机、用户和密钥。本地定时（cron / NAS 计划任务 / OpenWrt crontab）每周跑一次也可以，不依赖 GitHub。
+
+先验证出口 IP 是否被拦：
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://dashboard.digitalplat.org/auth/login
+curl -s https://dashboard.digitalplat.org/_panel_api/api/domains
+```
+
+登录页返回 200、面板接口返回 401 JSON（未登录）就是通的；返回 Cloudflare 验证页就是 IP 被拦，换主机。
