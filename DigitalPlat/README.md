@@ -35,9 +35,9 @@ GitHub Actions 每周触发，SSH 到 Serv00 s13 执行脚本：API 查询到期
 
 ### 2. 导出三个账号 Cookie（只需一次）
 
-1. 电脑浏览器装 **Cookie-Editor 汉化版**：[下载 cookie-editor-v1.13.0.4.zip](https://github.com/djkyc/browser-plug-in/releases/download/cookie-editor-v1.13.0.4/cookie-editor-v1.13.0.4.zip)（[发布页](https://github.com/djkyc/browser-plug-in/releases/tag/cookie-editor-v1.13.0.4)），解压后在浏览器扩展页开启开发者模式，加载已解压的扩展程序。不要装商店里仿冒的同名扩展。
+1. 电脑浏览器装 **Cookie-Editor 汉化版**：[到发布页下载最新版 zip](https://github.com/djkyc/browser-plug-in/releases?q=cookie-editor)（只保留最新版），解压后在浏览器扩展页开启开发者模式，加载已解压的扩展程序。不要装商店里仿冒的同名扩展。
 2. 三个账号分别用无痕窗口登录 `dashboard.digitalplat.org`。
-3. 在已登录页面点 Cookie-Editor → Export → **Header String**，复制后存成 txt，文件名标清账号 1/2/3。
+3. 在已登录页面点 Cookie-Editor → Export → **保存为.txt**，文件名自动是账号邮箱_时间.txt，三个账号分别导出。
 4. 导出的应包含 `remember_token`、`panel_session`、`panel_csrf_token`、`panel_device`。
 5. 把三个文件放到 s13 对应位置，权限 600：
 
