@@ -128,7 +128,7 @@ def run_account(acct, index):
     password = acct.get("password") or ""
     label = (f"{name}({mask(phone)})" if name and phone
              else name or mask(phone))
-    base = {"index": index, "name": name, "phone": mask(phone),
+    base = {"index": index, "name": name, "phone": mask(phone) if phone else "",
             "status": "failed", "nickName": "", "totalCredit": None,
             "activityCredit": None, "dailyGiftCredit": None,
             "gifted_today": False, "error": ""}
@@ -164,10 +164,12 @@ def run_account(acct, index):
     try:
         s = c.req("GET", "/api/credit/summary")
         if str(s.get("code")) not in ("0000", "0", "None") and not s.get("data"):
-            base["error"] = (f"查积分失败 code={s.get('code')} "
-                             f"message={s.get('message')}"
-                             + ("; ticket 可能已过期, 需重新手动登录导出"
-                                if ticket else ""))
+            if str(s.get("code")) == "4011":
+                base["error"] = ("ticket 已失效/未登录 (code=4011), "
+                                 "需重新手动登录导出 ticket, 导出后不要退出登录")
+            else:
+                base["error"] = (f"查积分失败 code={s.get('code')} "
+                                 f"message={str(s.get('message'))[:80]}")
             print(f"[FAIL] {label}: {base['error']}")
             return base
         d = s.get("data") or {}

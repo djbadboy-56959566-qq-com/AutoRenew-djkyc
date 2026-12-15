@@ -135,8 +135,9 @@ jobs:
           for a in accounts:
               icon, name, suffix = acct_line(a)
               tg_lines.append("")
-              tg_lines.append(f"<b>{a.get('index', '')}. {html.escape(name)}</b> "
-                              f"<code>{html.escape(a.get('phone') or '')}</code>")
+              phone = a.get('phone') or ''
+              phone_part = f" <code>{html.escape(phone)}</code>" if phone and phone != "****" else ""
+              tg_lines.append(f"<b>{a.get('index', '')}. {html.escape(name)}</b>{phone_part}")
               tg_lines.append(f"  {icon} {html.escape(suffix)}")
           tg_lines += [
               "",
@@ -163,7 +164,9 @@ jobs:
           for a in accounts:
               icon, name, suffix = acct_line(a)
               wx_lines.append("")
-              wx_lines.append(f"{a.get('index', '')}. {name} {a.get('phone') or ''}")
+              phone = a.get('phone') or ''
+              phone_part = f" {phone}" if phone and phone != "****" else ""
+              wx_lines.append(f"{a.get('index', '')}. {name}{phone_part}")
               wx_lines.append(f"  {icon} {suffix}")
           wx_lines += [
               "",
