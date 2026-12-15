@@ -19,6 +19,13 @@ Nuwax 女娲 每天自动登录领 1000 积分 — 多账号
   NUWAX_ACCOUNTS='[{"name":"djbadboy","phone":"138...","password":"..."},
                     {"name":"adjlevis","phone":"150...","password":"..."}]'
   或单账号: NUWAX_PHONE + NUWAX_PASSWORD (+ NUWAX_NAME 可选)
+Cookie 模式(2026-12-15 起租户 openCaptcha=1, 密码登录被验证码挡住):
+  浏览器手动登录后导出 ticket Cookie, 账号里带 "ticket" 字段即优先
+  用 Cookie 调 summary 领积分, 不再走密码登录:
+  NUWAX_ACCOUNTS='[{"name":"djbadboy","ticket":"..."},
+                    {"name":"adjlevis","ticket":"..."}]'
+  ticket 有效期 authExpire=10080 分钟(7天), 到期前需重新手动登录导出;
+  ticket 是登录凭证, 只放 GitHub Secret / 本地环境变量, 绝不进仓库/日志。
 密码绝不打印到日志, 手机号只显示前3+后4位。
 只用标准库, GitHub Actions / NAS / Serv00 都能直接跑。
 本脚本不发任何通知、不带消息样式: 只把结构化结果写到
@@ -61,7 +68,8 @@ def mask(phone: str) -> str:
 class Client:
     """一个账号一个独立 CookieJar。"""
 
-    def __init__(self):
+    def __init__(self, ticket=""):
+        self.ticket = (ticket or "").strip()
         self.opener = urllib.request.build_opener(
             urllib.request.HTTPCookieProcessor(CookieJar()))
 
@@ -70,6 +78,8 @@ class Client:
         r = urllib.request.Request(BASE + path, data=body, method=method)
         for k, v in HEADERS.items():
             r.add_header(k, v)
+        if self.ticket:
+            r.add_header("Cookie", f"ticket={self.ticket}")
         with self.opener.open(r, timeout=30) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
 
@@ -116,27 +126,34 @@ def run_account(acct, index):
     name = acct.get("name") or acct.get("phone", "")
     phone = str(acct.get("phone") or acct.get("phoneOrEmail") or "").strip()
     password = acct.get("password") or ""
-    label = f"{name}({mask(phone)})" if name else mask(phone)
+    label = (f"{name}({mask(phone)})" if name and phone
+             else name or mask(phone))
     base = {"index": index, "name": name, "phone": mask(phone),
             "status": "failed", "nickName": "", "totalCredit": None,
             "activityCredit": None, "dailyGiftCredit": None,
             "gifted_today": False, "error": ""}
-    if not phone or not password:
-        base["error"] = "缺少手机号或密码, 跳过"
+    ticket = str(acct.get("ticket") or "").strip()
+    if not ticket and (not phone or not password):
+        base["error"] = "缺少 ticket, 也缺少手机号或密码, 跳过"
         print(f"[FAIL] {label}: {base['error']}")
         return base
-    c = Client()
-    try:
-        ok, used, res = c.login(phone, password)
-    except Exception as e:
-        base["error"] = f"登录请求失败: {e}"
-        print(f"[FAIL] {label}: {base['error']}")
-        return base
-    if not ok:
-        base["error"] = (f"登录失败 code={res.get('code')} "
-                         f"message={res.get('message')}")
-        print(f"[FAIL] {label}: {base['error']}")
-        return base
+    c = Client(ticket=ticket)
+    if ticket:
+        # Cookie 模式: 不走密码登录(验证码挡), 直接用 ticket 领积分;
+        # ticket 是否还有效由下面 summary 的 code 判断。
+        print(f"[INFO] {label}: 使用 ticket Cookie 模式")
+    else:
+        try:
+            ok, used, res = c.login(phone, password)
+        except Exception as e:
+            base["error"] = f"登录请求失败: {e}"
+            print(f"[FAIL] {label}: {base['error']}")
+            return base
+        if not ok:
+            base["error"] = (f"登录失败 code={res.get('code')} "
+                             f"message={res.get('message')}")
+            print(f"[FAIL] {label}: {base['error']}")
+            return base
     try:
         info = c.req("GET", "/api/user/getLoginInfo")
         base["nickName"] = (info.get("data") or {}).get("nickName") or \
@@ -146,6 +163,13 @@ def run_account(acct, index):
     # 这一步就是领奖励的触发点: 每账号每天只发一次, 重复调不重复发
     try:
         s = c.req("GET", "/api/credit/summary")
+        if str(s.get("code")) not in ("0000", "0", "None") and not s.get("data"):
+            base["error"] = (f"查积分失败 code={s.get('code')} "
+                             f"message={s.get('message')}"
+                             + ("; ticket 可能已过期, 需重新手动登录导出"
+                                if ticket else ""))
+            print(f"[FAIL] {label}: {base['error']}")
+            return base
         d = s.get("data") or {}
         base["totalCredit"] = d.get("totalCredit")
         base["activityCredit"] = d.get("activityCredit")
