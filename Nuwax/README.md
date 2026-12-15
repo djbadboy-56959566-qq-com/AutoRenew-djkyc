@@ -51,5 +51,6 @@ Actions 页点 Run workflow 手动跑一次，看日志：每个账号一行 `[O
 
 ## 注意
 
-- 如果哪天租户开了验证码（现在是关闭的），登录会失败，日志会显示，到时再补验证码流程。
+- 2026-12-15 租户已开验证码（openCaptcha=1），密码登录被挡（code=0001）。现改 Cookie 模式：浏览器手动登录后用 Cookie-Editor 导出 `ticket`，Secret `NUWAX_ACCOUNTS` 改为 `[{"name":"djbadboy","ticket":"..."},{"name":"adjlevis","ticket":"..."}]`，脚本带 ticket 直接调 summary 领积分，不走密码登录。
+- ticket 有效期 7 天（authExpire=10080 分钟），本轮约 2026-12-22 到期；到期前需重新手动登录导出两个账号 ticket 并更新 Secret，脚本日志会明确报“ticket 可能已过期”。ticket 只放 Secret，绝不进仓库/日志/聊天。
 - 每日 1000 当天过期，不用攒，领了当天用。
