@@ -1,10 +1,9 @@
 name: Nuwax 每日登录领 1000 积分
 
 on:
-  schedule:
-    # 每天北京时间早上 08:47 执行 (UTC 00:47):
-    # 当天积分当天领, 当天过期, 早上领还来得及用
-    - cron: "47 0 * * *"
+  # 定时已停用 (2026-12-16): 官网开验证码后改 ticket 模式, ticket 绑 IP,
+  # GitHub 每次运行 IP 都变会被拒 (4011); 每日自动领已搬到 s13 固定 IP
+  # (~/nuwax, cron 47 1 CET = 北京时间 08:47)。这里只保留手动触发备用。
   workflow_dispatch: {}
 
 jobs:
